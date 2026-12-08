@@ -39,43 +39,46 @@ jobs:
             -p "framework-res.apk" \
             -D source_apk/
 
-      - name: Build SystemUI Layout RRO Overlay
+      - name: Compile Binary status_bar.xml & Inject ke SystemUI.apk
         run: |
           apktool if source_apk/framework-res.apk
           apktool if source_apk/SystemUI.apk
 
-          mkdir -p sysui_rro/res/layout
-          cat << 'YML' > sysui_rro/apktool.yml
+          mkdir -p temp_rro/res/layout
+          cat << 'YML' > temp_rro/apktool.yml
           version: 2.11.1
-          apkFileName: sysui_rro.apk
+          apkFileName: temp_rro.apk
           usesFramework:
             ids:
               - 1
               - 127
           YML
 
-          cat << 'XML' > sysui_rro/AndroidManifest.xml
+          cat << 'XML' > temp_rro/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-              package="com.amangali.dualstatusbar.sysui.overlay">
-              <overlay android:targetPackage="com.android.systemui" android:isStatic="true" android:priority="999" />
+              package="com.amangali.temp.compiler">
           </manifest>
           XML
 
-          cp mod/res/layout/status_bar.xml sysui_rro/res/layout/status_bar.xml
-          sed -i 's/@id\//@+id\//g' sysui_rro/res/layout/status_bar.xml
-          sed -i 's/@dimen\//@*com.android.systemui:dimen\//g' sysui_rro/res/layout/status_bar.xml
-          sed -i 's/@drawable\//@*com.android.systemui:drawable\//g' sysui_rro/res/layout/status_bar.xml
-          sed -i 's/@string\//@*com.android.systemui:string\//g' sysui_rro/res/layout/status_bar.xml
-          sed -i 's/@style\//@*com.android.systemui:style\//g' sysui_rro/res/layout/status_bar.xml
-          sed -i 's/@layout\//@*com.android.systemui:layout\//g' sysui_rro/res/layout/status_bar.xml
-          sed -i 's/xmlns:systemui="http:\/\/schemas.android.com\/apk\/res-auto"/xmlns:systemui="http:\/\/schemas.android.com\/apk\/res\/com.android.systemui"/g' sysui_rro/res/layout/status_bar.xml
+          cp mod/res/layout/status_bar.xml temp_rro/res/layout/status_bar.xml
+          sed -i 's/@id\//@+id\//g' temp_rro/res/layout/status_bar.xml
+          sed -i 's/@dimen\//@*com.android.systemui:dimen\//g' temp_rro/res/layout/status_bar.xml
+          sed -i 's/@drawable\//@*com.android.systemui:drawable\//g' temp_rro/res/layout/status_bar.xml
+          sed -i 's/@string\//@*com.android.systemui:string\//g' temp_rro/res/layout/status_bar.xml
+          sed -i 's/@style\//@*com.android.systemui:style\//g' temp_rro/res/layout/status_bar.xml
+          sed -i 's/@layout\//@*com.android.systemui:layout\//g' temp_rro/res/layout/status_bar.xml
+          sed -i 's/xmlns:systemui="http:\/\/schemas.android.com\/apk\/res-auto"/xmlns:systemui="http:\/\/schemas.android.com\/apk\/res\/com.android.systemui"/g' temp_rro/res/layout/status_bar.xml
 
-          apktool b --use-aapt2 sysui_rro -o sysui_rro_unsigned.apk
+          apktool b --use-aapt2 temp_rro -o temp_compiled.apk
+          mkdir -p compiled_bin
+          unzip -p temp_compiled.apk res/layout/status_bar.xml > compiled_bin/status_bar.xml
 
-          keytool -genkey -v -keystore debug.jks -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          zipalign -f -p 4 sysui_rro_unsigned.apk sysui_rro_aligned.apk
-          apksigner sign --ks debug.jks --ks-pass pass:android --key-pass pass:android --out DualStatusBarSystemUIOverlay.apk sysui_rro_aligned.apk
+          cp source_apk/SystemUI.apk SystemUI_injected.apk
+          mkdir -p patch_dir/res/layout
+          cp compiled_bin/status_bar.xml patch_dir/res/layout/status_bar.xml
+          (cd patch_dir && zip -0 -u ../SystemUI_injected.apk res/layout/status_bar.xml)
+          zipalign -f -p 4 SystemUI_injected.apk SystemUI_mod.apk
 
       - name: Build Framework Height RRO Overlay
         run: |
@@ -105,23 +108,30 @@ jobs:
           XML
 
           apktool b --use-aapt2 rro_src -o height_unsigned.apk
+          keytool -genkey -v -keystore debug.jks -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           zipalign -f -p 4 height_unsigned.apk height_aligned.apk
           apksigner sign --ks debug.jks --ks-pass pass:android --key-pass pass:android --out DualStatusBarHeightOverlay.apk height_aligned.apk
 
-      - name: Kemas Modul KernelSU ZIP
+      - name: Kemas Modul KernelSU Siap Flash (Lengkap dengan META-INF)
         run: |
+          mkdir -p ksu_mod/system/system_ext/priv-app/SystemUI
           mkdir -p ksu_mod/system/product/overlay
-          cp DualStatusBarSystemUIOverlay.apk ksu_mod/system/product/overlay/DualStatusBarSystemUIOverlay.apk
+          mkdir -p ksu_mod/META-INF/com/google/android
+
+          cp SystemUI_mod.apk ksu_mod/system/system_ext/priv-app/SystemUI/SystemUI.apk
           cp DualStatusBarHeightOverlay.apk ksu_mod/system/product/overlay/DualStatusBarHeightOverlay.apk
 
           cat << 'PROP' > ksu_mod/module.prop
           id=dual_statusbar_infinity
-          name=Dual StatusBar RRO (Infinity X)
-          version=v1.0
-          versionCode=1
+          name=Dual StatusBar (Infinity X)
+          version=v2.0
+          versionCode=2
           author=Amang Ali
-          description=2-Row Status Bar RRO Overlay + 46dp Height Overlay (Safe RRO Method)
+          description=2-Row Status Bar Layout (Injected SystemUI) + 46dp Height RRO
           PROP
+
+          printf '#!/sbin/sh\numask 022\nui_print() { echo "$1"; }\nrequire_new_magisk() { exit 1; }\nOUTFD=$2\nZIPFILE=$3\nmount /data 2>/dev/null\n[ -f /data/adb/ksud ] && /data/adb/ksud module install "$ZIPFILE" && exit 0\n' > ksu_mod/META-INF/com/google/android/update-binary
+          echo "#MAGISK" > ksu_mod/META-INF/com/google/android/updater-script
 
           cd ksu_mod && zip -r ../DualStatusBar-KSU.zip .
 
