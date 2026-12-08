@@ -1,0 +1,101 @@
+name: Build Dual StatusBar KSU Module
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag Release bahan APK (default: v1.0)'
+        required: true
+        default: 'v1.0'
+      sb_height:
+        description: 'Tinggi Status Bar dalam dp (default: 46)'
+        required: true
+        default: '46'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Java, Apktool & Build Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openjdk-17-jre-headless wget unzip zip
+          wget -q https://raw.githubusercontent.com/iBotPeaches/Apktool/master/scripts/linux/apktool -O apktool
+          wget -q https://github.com/iBotPeaches/Apktool/releases/download/v2.11.0/apktool_2.11.0.jar -O apktool.jar
+          chmod +x apktool
+          sudo mv apktool apktool.jar /usr/local/bin/
+
+      - name: Download APK Bahan dari Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p source_apk
+          gh release download "${{ github.event.inputs.release_tag }}" \
+            -p "SystemUI.apk" \
+            -p "framework-res.apk" \
+            -D source_apk/
+
+      - name: Patch & Recompile SystemUI.apk
+        run: |
+          apktool if source_apk/framework-res.apk
+          apktool d -s source_apk/SystemUI.apk -o SystemUI_src
+          cp mod/res/layout/status_bar.xml SystemUI_src/res/layout/status_bar.xml
+          apktool b -c SystemUI_src -o SystemUI_unsigned.apk
+
+          # Zipalign agar sesuai standar Android 16/17
+          ZIPALIGN=$(find /usr/local/lib/android/sdk/build-tools -name "zipalign" | sort -V | tail -n 1)
+          $ZIPALIGN -f -p 4 SystemUI_unsigned.apk SystemUI_mod.apk
+
+      - name: Build RRO Height Overlay (framework-res)
+        run: |
+          mkdir -p rro_src/res/values
+          cat << 'XML' > rro_src/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.amangali.dualstatusbar.height.overlay">
+              <overlay android:targetPackage="android" android:isStatic="true" android:priority="999" />
+          </manifest>
+          XML
+
+          cat << XML > rro_src/res/values/dimens.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <dimen name="status_bar_height">${{ github.event.inputs.sb_height }}dp</dimen>
+              <dimen name="status_bar_height_portrait">${{ github.event.inputs.sb_height }}dp</dimen>
+          </resources>
+          XML
+
+          apktool b rro_src -o height_unsigned.apk
+          ZIPALIGN=$(find /usr/local/lib/android/sdk/build-tools -name "zipalign" | sort -V | tail -n 1)
+          APKSIGNER=$(find /usr/local/lib/android/sdk/build-tools -name "apksigner" | sort -V | tail -n 1)
+          keytool -genkey -v -keystore debug.jks -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          $ZIPALIGN -f -p 4 height_unsigned.apk height_aligned.apk
+          $APKSIGNER sign --ks debug.jks --ks-pass pass:android --key-pass pass:android --out DualStatusBarHeightOverlay.apk height_aligned.apk
+
+      - name: Kemas Modul KernelSU ZIP
+        run: |
+          mkdir -p ksu_mod/system/system_ext/priv-app/SystemUI
+          mkdir -p ksu_mod/system/product/overlay
+          cp SystemUI_mod.apk ksu_mod/system/system_ext/priv-app/SystemUI/SystemUI.apk
+          cp DualStatusBarHeightOverlay.apk ksu_mod/system/product/overlay/DualStatusBarHeightOverlay.apk
+
+          cat << 'PROP' > ksu_mod/module.prop
+          id=dual_statusbar_infinity
+          name=Dual StatusBar (Infinity X)
+          version=v1.0
+          versionCode=1
+          author=Amang Ali
+          description=Custom 2-Row Status Bar Layout + 46dp Height RRO Overlay
+          PROP
+
+          cd ksu_mod && zip -r ../DualStatusBar-KSU.zip .
+
+      - name: Upload Modul KernelSU Siap Flash
+        uses: actions/upload-artifact@v4
+        with:
+          name: DualStatusBar-KSU-Module
+          path: DualStatusBar-KSU.zip
