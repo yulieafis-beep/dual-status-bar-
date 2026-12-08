@@ -1,0 +1,57 @@
+name: Decompile SystemUI Status Bar
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag Release tempat SystemUI.apk & framework-res.apk diupload (contoh: v1.0)'
+        required: true
+        default: 'v1.0'
+
+jobs:
+  decompile:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Java & Apktool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openjdk-17-jre-headless wget unzip
+          wget -q https://raw.githubusercontent.com/iBotPeaches/Apktool/master/scripts/linux/apktool -O apktool
+          wget -q https://github.com/iBotPeaches/Apktool/releases/download/v2.11.0/apktool_2.11.0.jar -O apktool.jar
+          chmod +x apktool
+          sudo mv apktool apktool.jar /usr/local/bin/
+
+      - name: Download APK dari GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p source_apk
+          gh release download "${{ github.event.inputs.release_tag }}" \
+            -p "SystemUI.apk" \
+            -p "framework-res.apk" \
+            -D source_apk/
+
+      - name: Install Framework & Decompile SystemUI
+        run: |
+          apktool if source_apk/framework-res.apk
+          apktool d -s source_apk/SystemUI.apk -o SystemUI_decompiled
+
+      - name: Kumpulkan File Layout & Dimens Status Bar
+        run: |
+          mkdir -p extracted_files/layout
+          mkdir -p extracted_files/values
+          find SystemUI_decompiled/res/layout* -type f \( -name "*status_bar*" -o -name "*system_icons*" -o -name "*clock*" -o -name "*signal*" \) -exec cp --parents {} extracted_files/ \;
+          apktool d -s source_apk/framework-res.apk -o framework_full
+          cp framework_full/res/values/dimens.xml extracted_files/values/framework_dimens.xml || true
+          cp SystemUI_decompiled/res/values/dimens.xml extracted_files/values/systemui_dimens.xml || true
+          cp SystemUI_decompiled/res/values/ids.xml extracted_files/values/systemui_ids.xml || true
+
+      - name: Upload Hasil Ekstraksi XML (Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: extracted-statusbar-xml
+          path: extracted_files/
