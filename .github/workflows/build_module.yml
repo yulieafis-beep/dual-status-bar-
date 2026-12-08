@@ -43,9 +43,17 @@ jobs:
         run: |
           apktool if source_apk/framework-res.apk
           apktool if source_apk/SystemUI.apk
-          apktool d -s source_apk/SystemUI.apk -o SystemUI_src
 
-          mkdir -p sysui_rro/res/layout sysui_rro/res/values
+          mkdir -p sysui_rro/res/layout
+          cat << 'YML' > sysui_rro/apktool.yml
+          version: 2.11.1
+          apkFileName: sysui_rro.apk
+          usesFramework:
+            ids:
+              - 1
+              - 127
+          YML
+
           cat << 'XML' > sysui_rro/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -55,9 +63,6 @@ jobs:
           XML
 
           cp mod/res/layout/status_bar.xml sysui_rro/res/layout/status_bar.xml
-          cp SystemUI_src/res/values/ids.xml sysui_rro/res/values/ids.xml
-          cp SystemUI_src/res/values/public.xml sysui_rro/res/values/public.xml
-
           sed -i 's/@id\//@+id\//g' sysui_rro/res/layout/status_bar.xml
           sed -i 's/@dimen\//@*com.android.systemui:dimen\//g' sysui_rro/res/layout/status_bar.xml
           sed -i 's/@drawable\//@*com.android.systemui:drawable\//g' sysui_rro/res/layout/status_bar.xml
@@ -66,7 +71,6 @@ jobs:
           sed -i 's/@layout\//@*com.android.systemui:layout\//g' sysui_rro/res/layout/status_bar.xml
           sed -i 's/xmlns:systemui="http:\/\/schemas.android.com\/apk\/res-auto"/xmlns:systemui="http:\/\/schemas.android.com\/apk\/res\/com.android.systemui"/g' sysui_rro/res/layout/status_bar.xml
 
-          rm -f sysui_rro/res/values/ids.xml sysui_rro/res/values/public.xml
           apktool b --use-aapt2 sysui_rro -o sysui_rro_unsigned.apk
 
           keytool -genkey -v -keystore debug.jks -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
@@ -76,6 +80,14 @@ jobs:
       - name: Build Framework Height RRO Overlay
         run: |
           mkdir -p rro_src/res/values
+          cat << 'YML' > rro_src/apktool.yml
+          version: 2.11.1
+          apkFileName: height_rro.apk
+          usesFramework:
+            ids:
+              - 1
+          YML
+
           cat << 'XML' > rro_src/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android"
