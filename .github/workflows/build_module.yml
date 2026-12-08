@@ -20,12 +20,12 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Java, Apktool & Build Tools
+      - name: Install Java, Apktool & Sign Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y openjdk-17-jre-headless wget unzip zip
+          sudo apt-get install -y openjdk-17-jre-headless wget unzip zip zipalign apksigner
           wget -q https://raw.githubusercontent.com/iBotPeaches/Apktool/master/scripts/linux/apktool -O apktool
-          wget -q https://github.com/iBotPeaches/Apktool/releases/download/v2.11.0/apktool_2.11.0.jar -O apktool.jar
+          wget -q https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar -O apktool.jar
           chmod +x apktool
           sudo mv apktool apktool.jar /usr/local/bin/
 
@@ -44,11 +44,8 @@ jobs:
           apktool if source_apk/framework-res.apk
           apktool d -s source_apk/SystemUI.apk -o SystemUI_src
           cp mod/res/layout/status_bar.xml SystemUI_src/res/layout/status_bar.xml
-          apktool b -c SystemUI_src -o SystemUI_unsigned.apk
-
-          # Zipalign agar sesuai standar Android 16/17
-          ZIPALIGN=$(find /usr/local/lib/android/sdk/build-tools -name "zipalign" | sort -V | tail -n 1)
-          $ZIPALIGN -f -p 4 SystemUI_unsigned.apk SystemUI_mod.apk
+          apktool b --use-aapt2 -c SystemUI_src -o SystemUI_unsigned.apk
+          zipalign -f -p 4 SystemUI_unsigned.apk SystemUI_mod.apk
 
       - name: Build RRO Height Overlay (framework-res)
         run: |
@@ -69,12 +66,10 @@ jobs:
           </resources>
           XML
 
-          apktool b rro_src -o height_unsigned.apk
-          ZIPALIGN=$(find /usr/local/lib/android/sdk/build-tools -name "zipalign" | sort -V | tail -n 1)
-          APKSIGNER=$(find /usr/local/lib/android/sdk/build-tools -name "apksigner" | sort -V | tail -n 1)
+          apktool b --use-aapt2 rro_src -o height_unsigned.apk
           keytool -genkey -v -keystore debug.jks -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          $ZIPALIGN -f -p 4 height_unsigned.apk height_aligned.apk
-          $APKSIGNER sign --ks debug.jks --ks-pass pass:android --key-pass pass:android --out DualStatusBarHeightOverlay.apk height_aligned.apk
+          zipalign -f -p 4 height_unsigned.apk height_aligned.apk
+          apksigner sign --ks debug.jks --ks-pass pass:android --key-pass pass:android --out DualStatusBarHeightOverlay.apk height_aligned.apk
 
       - name: Kemas Modul KernelSU ZIP
         run: |
